@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/", "destination": "/index.html" },
-    { "source": "/boost", "destination": "/boost.html" }
+    { "source": "/boost", "destination": "/boost.html" },
+    { "source": "/report", "destination": "/api/report" }
   ]
 }
