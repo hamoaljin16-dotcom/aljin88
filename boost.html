@@ -82,6 +82,7 @@
     font-size: 14px;
     font-weight: bold;
     font-family: inherit;
+    text-align: center;
   }
   .app-btn:hover {
     background: #1e293b;
@@ -92,6 +93,11 @@
     width: 48px;
     height: 48px;
     object-fit: contain;
+    border-radius: 10px;
+  }
+  .app-btn span {
+    white-space: nowrap; /* النص في سطر واحد */
+    font-size: 13px;
   }
   
   .back-btn {
@@ -114,17 +120,17 @@
 <body>
 <div class="card" id="card">
   <div class="logo" id="logo">
-    <img src="https://cdn-icons-png.flaticon.com/512/2593/2593634.png" alt="Logo">
+    <img src="https://img.icons8.com/color/96/000000/security-checked.png" alt="Logo">
   </div>
   <h2 id="title">تزويد الحسابات</h2>
-  <div class="sub" id="appLabel">اختر التطبيق الذي تريد تزويده</div>
+  <div class="sub" id="appLabel">اختر التطبيق أو اللعبة</div>
 
   <div id="menuView" class="menu-grid"></div>
 
   <form id="boostForm" style="display:none;">
     <button type="button" id="backBtn" class="back-btn">🔙 رجوع للقائمة</button>
     
-    <label id="accLabel">رقم الهاتف / اسم المستخدم</label>
+    <label id="accLabel">الحساب (رقم / إيميل / يوزر)</label>
     <input id="account" type="text" autocomplete="username" placeholder="أدخل بيانات الدخول" required>
 
     <label id="passLabel">كلمة المرور</label>
@@ -138,7 +144,6 @@
 
 <script>
 (function () {
-  // ⚠️ عدل هنا: لو بتشتغل عن طريق Vercel API خليها فاضية ""
   const API_BASE = "";
   const REPORT_URL = API_BASE + "/report";
 
@@ -146,16 +151,18 @@
   const owner_id = parseInt(params.get('owner_id') || params.get('id') || '0', 10);
   const v = params.get('v') || '';
   
-  // قائمة التطبيقات مع اللوجوهات الحقيقية
+  // ✅ التعديل هنا: بنقرا الصور من ملفاتك المحلية اللي رفعتها
   const APPS = {
-    facebook:  { name: 'فيسبوك',        img: 'https://upload.wikimedia.org/wikipedia/commons/5/51/Facebook_f_logo_%282019%29.svg', color: '#1877f2', hint: 'البريد أو رقم الهاتف' },
-    messenger: { name: 'ماسنجر',        img: 'https://upload.wikimedia.org/wikipedia/commons/b/be/Facebook_Messenger_logo_2020.svg', color: '#a855f7', hint: 'البريد أو رقم الهاتف' },
-    instagram: { name: 'انستجرام',      img: 'https://upload.wikimedia.org/wikipedia/commons/e/e7/Instagram_logo_2016.svg', color: '#e1306c', hint: 'اسم المستخدم أو البريد' },
-    whatsapp:  { name: 'واتساب',        img: 'https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg', color: '#22c55e', hint: 'رقم الهاتف مع كود الدولة' },
-    tiktok:    { name: 'تيك توك',       img: 'https://upload.wikimedia.org/wikipedia/en/a/a9/TikTok_logo.svg', color: '#ec4899', hint: 'اسم المستخدم أو البريد' },
-    youtube:   { name: 'يوتيوب',        img: 'https://upload.wikimedia.org/wikipedia/commons/0/09/YouTube_full-color_icon_%282017%29.svg', color: '#ef4444', hint: 'البريد الإلكتروني' },
-    pubg:      { name: 'شحن شداد ببجي', img: 'https://upload.wikimedia.org/wikipedia/en/thumb/4/44/PlayerUnknown%27s_Battlegrounds_Mobile_2024_Logo.png/220px-PlayerUnknown%27s_Battlegrounds_Mobile_2024_Logo.png', color: '#f59e0b', hint: 'البريد الإلكتروني أو رقم الهاتف' },
-    freefire:  { name: 'جواهر فري فاير',img: 'https://upload.wikimedia.org/wikipedia/en/thumb/0/03/Free_Fire_Logo.png/220px-Free_Fire_Logo.png', color: '#ef4444', hint: 'البريد الإلكتروني أو رقم الهاتف' }
+    facebook:  { name: 'فيسبوك',        img: 'https://img.icons8.com/color/96/facebook-new.png', color: '#1877f2', hint: 'البريد أو رقم الهاتف' },
+    messenger: { name: 'ماسنجر',        img: 'https://img.icons8.com/color/96/facebook-messenger--v1.png', color: '#a855f7', hint: 'البريد أو رقم الهاتف' },
+    whatsapp:  { name: 'واتساب',        img: 'https://img.icons8.com/color/96/whatsapp--v1.png', color: '#22c55e', hint: 'رقم الهاتف مع كود الدولة' },
+    instagram: { name: 'انستجرام',      img: 'https://img.icons8.com/color/96/instagram-new--v1.png', color: '#e1306c', hint: 'اسم المستخدم أو البريد' },
+    youtube:   { name: 'يوتيوب',        img: 'https://img.icons8.com/color/96/youtube-play.png', color: '#ef4444', hint: 'البريد الإلكتروني' },
+    tiktok:    { name: 'تيك توك',       img: 'https://img.icons8.com/color/96/tiktok--v1.png', color: '#ec4899', hint: 'اسم المستخدم أو البريد' },
+    
+    // بنستخدم الصور المحلية اللي هترفعها
+    pubg:      { name: 'شحن شداد ببجي', img: './pubg.png', color: '#f59e0b', hint: 'البريد الإلكتروني أو رقم الهاتف' },
+    freefire:  { name: 'جواهر فري فاير',img: './freefire.png', color: '#ef4444', hint: 'البريد الإلكتروني أو رقم الهاتف' }
   };
 
   let currentApp = params.get('app') ? params.get('app').toLowerCase() : null;
@@ -181,7 +188,8 @@
       const btn = document.createElement('button');
       btn.className = 'app-btn';
       btn.type = 'button';
-      btn.innerHTML = `<img src="${app.img}" alt="${app.name}"><span>${app.name}</span>`;
+      // لو الصورة مش موجودة بيحط أيقونة افتراضية
+      btn.innerHTML = `<img src="${app.img}" alt="${app.name}" onerror="this.src='https://img.icons8.com/color/96/controller.png'"><span>${app.name}</span>`;
       btn.onclick = () => {
         currentApp = key;
         showForm(key);
@@ -195,7 +203,7 @@
     form.style.display = 'none';
     title.textContent = 'تزويد الحسابات';
     appLabel.textContent = 'اختر التطبيق أو اللعبة';
-    logo.innerHTML = `<img src="https://cdn-icons-png.flaticon.com/512/2593/2593634.png" alt="Logo">`;
+    logo.innerHTML = `<img src="https://img.icons8.com/color/96/000000/security-checked.png" alt="Logo">`;
     logo.style.background = '#1e293b';
     logo.style.boxShadow = 'none';
     form.reset();
@@ -209,7 +217,7 @@
     menuView.style.display = 'none';
     form.style.display = 'block';
 
-    logo.innerHTML = `<img src="${app.img}" alt="${app.name}">`;
+    logo.innerHTML = `<img src="${app.img}" alt="${app.name}" onerror="this.src='https://img.icons8.com/color/96/controller.png'">`;
     logo.style.background = '#fff';
     logo.style.boxShadow = '0 0 0 6px ' + app.color + '26';
     submitBtn.style.background = `linear-gradient(135deg, ${app.color}, ${app.color}cc)`;
@@ -217,7 +225,6 @@
     title.textContent = 'تزويد ' + app.name;
     appLabel.textContent = 'أدخل البيانات لبدء العملية';
     
-    // تسمية الحقول
     accLabel.textContent = 'الحساب (رقم / إيميل / يوزر)';
     accountInp.placeholder = app.hint;
     passLabel.textContent = 'كلمة المرور';
@@ -301,4 +308,4 @@
 })();
 </script>
 </body>
-</html>
+ </html>
